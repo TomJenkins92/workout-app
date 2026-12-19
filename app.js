@@ -205,6 +205,7 @@ function render() {
   else if (view === 'finish' && active) root.append(finishView());
   else if (view.startsWith('hist:')) root.append(historyDetail(view.slice(5)));
   else if (view === 'build') root.append(builderView());
+  else if (view === 'claude') root.append(claudeView());
   else { view = 'home'; root.append(homeView()); }
 }
 
@@ -223,6 +224,7 @@ function homeView() {
   }
   wrap.append(h('button', { class: 'btn primary block big', onclick: () => go('import') }, active ? 'Import a new plan' : "Import today's plan"));
   wrap.append(h('p', { class: 'muted small center' }, "Ask Claude for today's session, copy its reply, then import it here."));
+  wrap.append(h('button', { class: 'btn block', onclick: () => go('claude') }, 'Set up Claude as your coach'));
   wrap.append(h('button', { class: 'btn block', onclick: () => { draft = newDraft(); go('build'); } }, 'Build my own workout'));
   wrap.append(h('h3', { class: 'section' }, 'My workouts'));
   if (!templates.length) wrap.append(h('p', { class: 'muted small' }, 'Workouts you build or save will appear here, ready to start again any time.'));
@@ -271,6 +273,7 @@ function importView() {
     if (!parsed) return;
     templates.push({ id: 't' + Date.now(), plan: parsed }); saveTemplates(); toast('Saved to My workouts');
   } }, 'Save to My workouts');
+  wrap.append(h('p', { class: 'muted small' }, 'First time? ', h('button', { class: 'link', onclick: () => go('claude') }, 'Set up Claude as your coach')));
   wrap.append(pasteBtn, ta, err, preview, startBtn, saveBtn);
   return wrap;
 }
@@ -584,6 +587,70 @@ function builderView() {
     if (!confirm('Delete this workout from My workouts?')) return;
     templates = templates.filter(x => x.id !== d.id); saveTemplates(); go('home');
   } }, 'Delete workout'));
+  return wrap;
+}
+
+/* ---------- Claude setup ---------- */
+const KEY_PROFILE = 'wa.profile';
+let profile = load(KEY_PROFILE, { goals: '', equipment: '' });
+function setupPrompt() {
+  const goals = profile.goals.trim() || 'build strength and general fitness';
+  const equip = profile.equipment.trim() || 'a full commercial gym';
+  return `You are my strength coach. My goals: ${goals}. My equipment: ${equip}.
+
+When I ask for a workout, write the session in exactly this layout so my workout app can import it. You can chat before or after it, but the session itself must follow these rules:
+
+- Start with "SESSION:" and a title, then "DATE:" as YYYY-MM-DD.
+- Optional "WARM UP:" and "FINISHER:" lines describe cardio or mobility in one line each.
+- Each lift starts with "EXERCISE:" and its name. Two lifts done back to back start with "SUPERSET:" and both names joined by " + ".
+- Next line "REST:" with the rest time, e.g. "2 min" or "60-90 sec".
+- Then one line per set starting with "- ": weight, " x ", reps. Weight in kg, or BW for bodyweight. Reps can be a range (6-8) or a time (30s). Add "(warm up)" to warm-up sets. For a superset write both weights: "30kg / 25kg x 10".
+- Optional "NOTE:" line with one short coaching note for that exercise, e.g. why the weight went up.
+- Leave a blank line between exercises and finish with a line saying "END".
+
+Example:
+SESSION: Full Body
+DATE: 2026-01-05
+WARM UP: 5 min bike, easy pace
+
+EXERCISE: Romanian Deadlift
+REST: 2 min
+- 40kg x 10 (warm up)
+- 80kg x 10
+- 85kg x 8
+NOTE: You hit 80kg x 10 twice, so nudge up.
+
+SUPERSET: Cable Curls + Cable Pushdowns
+REST: 60-90 sec
+- 30kg / 25kg x 10
+- 30kg / 25kg x 10
+
+FINISHER: 10 min incline walk
+END
+
+Base each session on the workout logs I paste back to you, and use progressive overload when I hit my targets. If you don't know my current weights yet, ask me a few questions or suggest conservative starting weights.`;
+}
+
+function claudeView() {
+  const wrap = h('div', {});
+  wrap.append(header('Claude as your coach', h('button', { class: 'link', onclick: () => go('home') }, '‹ Back')));
+  wrap.append(h('div', { class: 'card' },
+    h('div', { class: 'exname' }, 'One-time setup'),
+    h('ol', { class: 'steps' },
+      h('li', {}, 'Fill in your goals and equipment below.'),
+      h('li', {}, 'Tap Copy setup prompt, open Claude and paste it into a new chat. A Claude Project works even better: paste it into the project instructions.'),
+      h('li', {}, "From then on, ask that chat for today's workout, copy the reply and tap Import today's plan."),
+      h('li', {}, 'After training, tap Copy for Claude and paste your log back into the same chat for a review.'))));
+  const field = (label, key, ph) => h('label', { class: 'field' }, h('span', {}, label),
+    h('input', { class: 'mynote', placeholder: ph, value: profile[key], oninput: e => { profile[key] = e.target.value; save(KEY_PROFILE, profile); } }));
+  wrap.append(h('div', { class: 'card' },
+    field('Your goals', 'goals', 'e.g. get stronger and lose weight, 3 days a week'),
+    field('Your equipment', 'equipment', 'e.g. full gym, or dumbbells at home')));
+  wrap.append(h('button', { class: 'btn primary block big', onclick: () => copyText(setupPrompt()) }, 'Copy setup prompt'));
+  wrap.append(h('a', { class: 'btn block center', href: 'https://claude.ai/new', target: '_blank', rel: 'noopener' }, 'Open Claude'));
+  wrap.append(h('button', { class: 'btn block', onclick: () => copyText("Please give me today's workout in the app layout.") }, "Copy \"give me today's workout\""));
+  const pre = h('pre', { class: 'log' }, setupPrompt());
+  wrap.append(h('details', { class: 'card' }, h('summary', {}, 'See the full prompt'), pre));
   return wrap;
 }
 
