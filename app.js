@@ -193,6 +193,8 @@ function niceDate(d) {
 }
 
 /* ---------- Views ---------- */
+// False only if a phone briefly pairs this file with an older cached index.html that doesn't load the newer scripts.
+const hasProgress = () => typeof muscleDiagram === 'function' && typeof exerciseView === 'function';
 let view = active ? 'session' : 'home';
 let reorderMode = false;
 function go(v) { view = v; reorderMode = false; render(); window.scrollTo(0, 0); }
@@ -206,6 +208,10 @@ function render() {
   else if (view.startsWith('hist:')) root.append(historyDetail(view.slice(5)));
   else if (view === 'build') root.append(builderView());
   else if (view === 'claude') root.append(claudeView());
+  else if (view === 'weight') root.append(weightView());
+  else if (view === 'weightpaste') root.append(weightPasteView());
+  else if (view === 'exercises') root.append(exerciseListView());
+  else if (view.startsWith('ex:')) root.append(exerciseView(view.slice(3)));
   else { view = 'home'; root.append(homeView()); }
 }
 
@@ -226,6 +232,13 @@ function homeView() {
   wrap.append(h('p', { class: 'muted small center' }, "Ask Claude for today's session, copy its reply, then import it here."));
   wrap.append(h('button', { class: 'btn block', onclick: () => go('claude') }, 'Set up Claude as your coach'));
   wrap.append(h('button', { class: 'btn block', onclick: () => { draft = newDraft(); go('build'); } }, 'Build my own workout'));
+  if (hasProgress()) {
+    const w = weights[weights.length - 1]; const n = trackedExercises().length;
+    wrap.append(h('h3', { class: 'section' }, 'Progress'));
+    wrap.append(h('div', { class: 'tiles' },
+      h('button', { class: 'card', onclick: () => go('weight') }, h('strong', {}, 'Body weight'), h('div', { class: 'muted small' }, w ? r1(w.kg) + 'kg · ' + shortDate(timeOf(w.date)) : 'Add a weigh-in')),
+      h('button', { class: 'card', onclick: () => go('exercises') }, h('strong', {}, 'Exercises'), h('div', { class: 'muted small' }, n ? n + ' tracked' : 'None yet'))));
+  }
   wrap.append(h('h3', { class: 'section' }, 'My workouts'));
   if (!templates.length) wrap.append(h('p', { class: 'muted small' }, 'Workouts you build or save will appear here, ready to start again any time.'));
   templates.forEach(t => {
@@ -318,6 +331,11 @@ function exerciseCard(it, idx) {
     h('span', { class: 'chev' + (it.open ? ' open' : '') }, '›'));
   card.append(head);
   if (!it.open) return card;
+  if (hasProgress()) {
+    card.append(muscleDiagram(it.names));
+    it.names.filter(n => { const m = musclesFor(n); return !m.main.length && !m.support.length; })
+      .forEach(n => card.append(h('button', { class: 'link small', onclick: () => openExercise(n, true) }, 'Choose muscles for ' + n)));
+  }
   if (it.note) card.append(h('div', { class: 'note' }, it.note));
   const lt = lastTime(it.names.join(' + '));
   if (lt) card.append(h('div', { class: 'last small' }, 'Last time (' + niceDate(lt.date) + '): ' + lt.text));
@@ -329,7 +347,8 @@ function exerciseCard(it, idx) {
         actual: prev ? JSON.parse(JSON.stringify(prev.actual)) : { weights: it.names.map(() => ''), reps: '' }, done: false, skipped: false });
       saveActive(); render();
     } }, '+ Add set'),
-    it.rest ? h('button', { class: 'btn small', onclick: () => startRest(it.rest) }, 'Rest timer') : null);
+    it.rest ? h('button', { class: 'btn small', onclick: () => startRest(it.rest) }, 'Rest timer') : null,
+    hasProgress() ? it.names.map(n => h('button', { class: 'btn small', onclick: () => openExercise(n) }, it.names.length > 1 ? n + ' progress' : 'Progress')) : null);
   card.append(bar);
   card.append(h('input', { class: 'mynote', placeholder: 'Your note for Claude (optional)', value: it.myNote,
     oninput: e => { it.myNote = e.target.value; saveActive(); } }));
@@ -437,6 +456,7 @@ function finishView() {
     timer = null; tickTimer();
     const log = buildLog(active);
     hist.push(active); saveHistory();
+    if (hasProgress()) logSessionWeight(active);
     const id = active.id; active = null; saveActive();
     await copyText(log);
     go('hist:' + id);

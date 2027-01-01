@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <style>
-:root { --bg:#111418; --card:#1c2128; --line:#2b323c; --text:#eef1f4; --muted:#8b95a1; --acc:#ff7a2f; --ok:#34c759; --bad:#ff453a; }
+:root { --bg:#111418; --card:#1c2128; --line:#2b323c; --text:#eef1f4; --muted:#8b95a1; --acc:#ff7a2f; --ok:#34c759; --bad:#ff453a; --c1:#e8661c; --c2:#3987e5; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html,body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 #app { max-width:560px; margin:0 auto; padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 110px); }
@@ -52,7 +52,7 @@ input.num.reps { width:50px; } input.num.wide { width:100%; text-align:left; }
 .tick { width:44px; height:44px; border-radius:50%; border:2px solid var(--line); background:transparent; color:#111; font-size:22px; font-weight:800; flex:none; }
 .set.done .tick { background:var(--ok); border-color:var(--ok); }
 .set.done input.num { border-color:#24502f; }
-.exbar { display:flex; gap:8px; margin-top:8px; }
+.exbar { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
 .mynote { width:100%; margin-top:10px; padding:9px; font:inherit; font-size:14px; background:#0d1014; color:var(--text); border:1px solid var(--line); border-radius:9px; }
 .rowbtns { display:flex; gap:6px; flex:none; margin-left:10px; }
 .addrow { display:flex; gap:8px; align-items:center; margin-top:8px; } .addrow .mynote { margin-top:0; flex:1; }
@@ -80,6 +80,24 @@ pre.log { white-space:pre-wrap; background:var(--card); border:1px solid var(--l
 #timer.over #tleft { color:var(--ok); }
 #toast { position:fixed; left:50%; top:calc(env(safe-area-inset-top) + 12px); transform:translate(-50%,-80px); background:#2d3640; padding:10px 16px; border-radius:12px; transition:transform .25s; z-index:9; }
 #toast.show { transform:translate(-50%,0); }
+.muscles { display:flex; gap:14px; align-items:center; margin:12px 0 6px; }
+.bodies { display:flex; gap:4px; flex:none; } .bodyfig { width:60px; text-align:center; font-size:11px; color:var(--muted); } .bodyfig svg { display:block; width:100%; }
+.b-skin { fill:#2b323c; } .b-rest { fill:#414b58; } .b-main { fill:var(--acc); } .b-support { fill:#94522f; }
+.mline { display:flex; gap:8px; margin:6px 0; font-size:15px; line-height:1.3; } .mkey { width:10px; height:10px; border-radius:3px; margin-top:5px; flex:none; }
+.mkey.main { background:var(--acc); } .mkey.support { background:#94522f; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; } .chip { border:1px solid var(--line); background:transparent; color:var(--text); border-radius:18px; padding:8px 13px; font:inherit; font-size:14px; }
+.chip.main { background:var(--acc); border-color:var(--acc); color:#111; } .chip.support { background:#94522f; border-color:#94522f; }
+.tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .tiles .card { margin:0; }
+.ranges { display:flex; gap:6px; margin:14px 0 0; } .ranges .btn { flex:1; padding:8px 4px; white-space:nowrap; } .ranges .on { border-color:var(--text); background:#323b47; }
+.stats { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:10px; } .sval { font-size:24px; font-weight:700; }
+.legend { display:flex; flex-wrap:wrap; gap:4px 16px; margin-bottom:4px; color:var(--muted); } .legend i, .c-row i { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+.c-wrap { position:relative; } .chart { display:block; width:100%; touch-action:pan-y; outline-offset:4px; -webkit-user-select:none; user-select:none; }
+.chart text { font-size:12px; fill:var(--muted); } .chart text.c-end { font-size:13px; font-weight:700; fill:var(--text); paint-order:stroke; stroke:var(--card); stroke-width:4px; }
+.chart:focus:not(:focus-visible) { outline:none; }
+.c-grid { stroke:var(--line); } .c-cross { stroke:var(--muted); } .c-line { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; } .c-dot { stroke:var(--card); stroke-width:2; }
+.c-tip { position:absolute; top:0; visibility:hidden; pointer-events:none; background:#2d3640; border-radius:10px; padding:7px 10px; white-space:nowrap; font-size:14px; box-shadow:0 4px 14px #0008; } .c-tip.show { visibility:visible; } .c-row span { margin-left:6px; }
+.drow { display:flex; align-items:center; gap:12px; padding:9px 0; border-top:1px solid var(--line); } .drow:first-child { border-top:0; } .drow.top { align-items:baseline; } .ddate { width:84px; flex:none; } .rows { padding:5px 14px; }
+input.num.kg { width:80px; } input.num.date { flex:1; width:auto; min-width:0; font-size:16px; height:42px; -webkit-appearance:none; appearance:none; }
 </style>
 </head>
 <body>
@@ -87,5 +105,7 @@ pre.log { white-space:pre-wrap; background:var(--card); border:1px solid var(--l
 <div id="timer" role="timer"><span class="muted small">Rest</span><span id="tleft">0:00</span><button id="tplus" class="btn small">+30s</button><button id="tstop" class="btn small">Stop</button></div>
 <div id="toast" role="status"></div>
 <script src="app.js"></script>
+<script src="muscles.js"></script>
+<script src="progress.js"></script>
 </body>
 </html>
