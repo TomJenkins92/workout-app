@@ -193,6 +193,8 @@ function niceDate(d) {
 }
 
 /* ---------- Views ---------- */
+// False only if a phone briefly pairs this file with an older cached index.html that doesn't load the newer scripts.
+const hasProgress = () => typeof muscleDiagram === 'function' && typeof exerciseView === 'function';
 let view = active ? 'session' : 'home';
 let reorderMode = false;
 function go(v) { view = v; reorderMode = false; render(); window.scrollTo(0, 0); }
@@ -206,6 +208,10 @@ function render() {
   else if (view.startsWith('hist:')) root.append(historyDetail(view.slice(5)));
   else if (view === 'build') root.append(builderView());
   else if (view === 'claude') root.append(claudeView());
+  else if (view === 'weight') root.append(weightView());
+  else if (view === 'weightpaste') root.append(weightPasteView());
+  else if (view === 'exercises') root.append(exerciseListView());
+  else if (view.startsWith('ex:')) root.append(exerciseView(view.slice(3)));
   else { view = 'home'; root.append(homeView()); }
 }
 
@@ -226,6 +232,13 @@ function homeView() {
   wrap.append(h('p', { class: 'muted small center' }, "Ask Claude for today's session, copy its reply, then import it here."));
   wrap.append(h('button', { class: 'btn block', onclick: () => go('claude') }, 'Set up Claude as your coach'));
   wrap.append(h('button', { class: 'btn block', onclick: () => { draft = newDraft(); go('build'); } }, 'Build my own workout'));
+  if (hasProgress()) {
+    const w = weights[weights.length - 1]; const n = trackedExercises().length;
+    wrap.append(h('h3', { class: 'section' }, 'Progress'));
+    wrap.append(h('div', { class: 'tiles' },
+      h('button', { class: 'card', onclick: () => go('weight') }, h('strong', {}, 'Body weight'), h('div', { class: 'muted small' }, w ? r1(w.kg) + 'kg · ' + shortDate(timeOf(w.date)) : 'Add a weigh-in')),
+      h('button', { class: 'card', onclick: () => go('exercises') }, h('strong', {}, 'Exercises'), h('div', { class: 'muted small' }, n ? n + ' tracked' : 'None yet'))));
+  }
   wrap.append(h('h3', { class: 'section' }, 'My workouts'));
   if (!templates.length) wrap.append(h('p', { class: 'muted small' }, 'Workouts you build or save will appear here, ready to start again any time.'));
   templates.forEach(t => {
@@ -318,6 +331,11 @@ function exerciseCard(it, idx) {
     h('span', { class: 'chev' + (it.open ? ' open' : '') }, '›'));
   card.append(head);
   if (!it.open) return card;
+  if (hasProgress()) {
+    card.append(muscleDiagram(it.names));
+    it.names.filter(n => { const m = musclesFor(n); return !m.main.length && !m.support.length; })
+      .forEach(n => card.append(h('button', { class: 'link small', onclick: () => openExercise(n, true) }, 'Choose muscles for ' + n)));
+  }
   if (it.note) card.append(h('div', { class: 'note' }, it.note));
   const lt = lastTime(it.names.join(' + '));
   if (lt) card.append(h('div', { class: 'last small' }, 'Last time (' + niceDate(lt.date) + '): ' + lt.text));
@@ -329,7 +347,8 @@ function exerciseCard(it, idx) {
         actual: prev ? JSON.parse(JSON.stringify(prev.actual)) : { weights: it.names.map(() => ''), reps: '' }, done: false, skipped: false });
       saveActive(); render();
     } }, '+ Add set'),
-    it.rest ? h('button', { class: 'btn small', onclick: () => startRest(it.rest) }, 'Rest timer') : null);
+    it.rest ? h('button', { class: 'btn small', onclick: () => startRest(it.rest) }, 'Rest timer') : null,
+    hasProgress() ? it.names.map(n => h('button', { class: 'btn small', onclick: () => openExercise(n) }, it.names.length > 1 ? n + ' progress' : 'Progress')) : null);
   card.append(bar);
   card.append(h('input', { class: 'mynote', placeholder: 'Your note for Claude (optional)', value: it.myNote,
     oninput: e => { it.myNote = e.target.value; saveActive(); } }));
@@ -437,6 +456,7 @@ function finishView() {
     timer = null; tickTimer();
     const log = buildLog(active);
     hist.push(active); saveHistory();
+    if (hasProgress()) logSessionWeight(active);
     const id = active.id; active = null; saveActive();
     await copyText(log);
     go('hist:' + id);
@@ -449,6 +469,47 @@ function finishView() {
   return wrap;
 }
 
+/* Past workouts: the same cards as a live session, but read-only. */
+const histClosed = new Set(); // cards folded away while looking; not saved
+function pastSetRow(it, set, si) {
+  const label = h('div', { class: 'slabel' }, set.warmup ? 'W' : String(it.sets.filter((x, i) => !x.warmup && i <= si).length));
+  const tick = h('span', { class: 'tick past', role: 'img', 'aria-label': set.done ? 'Done' : 'Skipped' }, set.done ? '✓' : '–');
+  const target = set.added ? 'extra set' : fmtTarget(set) === 'no target' ? '' : 'target ' + fmtTarget(set);
+  const row = h('div', { class: 'set' + (set.done ? ' done' : ' missed') + (set.warmup ? ' wu' : '') }, label);
+  if (!set.done) { row.append(h('div', { class: 'grow' }, h('div', { class: 'muted' }, 'Skipped'), target ? h('div', { class: 'tgt small muted' }, target) : null), tick); return row; }
+  const vals = h('div', { class: 'inputs' });
+  fmtActualWeights(set).split(' / ').forEach((w, i) => {
+    if (i) vals.append(h('span', { class: 'sep' }, '/'));
+    const m = w.match(/^(\d+(?:\.\d+)?)([a-z]+)$/i);
+    vals.append(h('span', { class: 'num past' }, m ? m[1] : w || '–'), m ? h('span', { class: 'unit' }, m[2]) : '');
+  });
+  const timed = /s$/i.test(set.target.reps);
+  vals.append(h('span', { class: 'unit' }, '×'), h('span', { class: 'num past' }, set.actual.reps || '–'), timed ? h('span', { class: 'unit' }, 'sec') : '');
+  row.append(h('div', { class: 'grow' }, vals, target ? h('div', { class: 'tgt small muted' }, target) : null), tick);
+  return row;
+}
+function pastExerciseCard(it, idx) {
+  const done = it.sets.filter(x => x.done).length; const open = !histClosed.has(it.id);
+  const moved = it.added ? ' · added' : it.plannedIndex !== idx ? ' · planned ' + ord(it.plannedIndex + 1) : '';
+  const card = h('div', { class: 'card ex' });
+  card.append(h('button', { class: 'exhead', 'aria-expanded': String(open), onclick: () => { open ? histClosed.add(it.id) : histClosed.delete(it.id); render(); } },
+    h('div', {}, h('div', { class: 'exname' }, (idx + 1) + '. ' + it.names.join(' + ')),
+      h('div', { class: 'muted small' }, (it.type === 'superset' ? 'Superset · ' : '') + done + '/' + it.sets.length + ' sets' + (it.rest ? ' · rest ' + it.rest : '') + moved)),
+    h('span', { class: 'chev' + (open ? ' open' : '') }, '›')));
+  if (!open) return card;
+  if (hasProgress()) card.append(muscleDiagram(it.names));
+  if (it.note) card.append(h('div', { class: 'note' }, it.note));
+  it.sets.forEach((x, si) => card.append(pastSetRow(it, x, si)));
+  if (it.myNote) card.append(h('div', { class: 'note mine' }, h('span', { class: 'muted small' }, 'Your note'), h('div', {}, it.myNote)));
+  if (hasProgress()) card.append(h('div', { class: 'exbar' }, it.names.map(n => h('button', { class: 'btn small', onclick: () => openExercise(n) }, it.names.length > 1 ? n + ' progress' : 'Progress'))));
+  return card;
+}
+function pastCheck(label, obj) {
+  return h('div', { class: 'card check past' + (obj.done ? ' done' : '') },
+    h('span', { class: 'tick past', role: 'img', 'aria-label': obj.done ? 'Done' : 'Skipped' }, obj.done ? '✓' : '–'),
+    h('div', { class: 'grow' }, h('div', { class: 'exname' }, label), h('div', { class: 'muted small' }, obj.text)));
+}
+
 function historyDetail(id) {
   const s = hist.find(x => x.id === id);
   if (!s) { view = 'home'; return homeView(); }
@@ -457,12 +518,19 @@ function historyDetail(id) {
   const log = buildLog(s);
   wrap.append(h('button', { class: 'btn primary block big', onclick: () => copyText(log) }, 'Copy for Claude'));
   if (navigator.share) wrap.append(h('button', { class: 'btn block', onclick: () => navigator.share({ text: log }).catch(() => {}) }, 'Share…'));
+  const facts = [niceDate(s.date), s.finishedAt ? Math.max(1, Math.round((s.finishedAt - s.startedAt) / 60000)) + ' min' : '',
+    s.bodyweight ? s.bodyweight + 'kg body weight' : '', s.effort ? 'effort ' + s.effort + '/10' : ''].filter(Boolean);
+  wrap.append(h('p', { class: 'muted small' }, facts.join(' · ')));
+  if (s.sessionNote) wrap.append(h('div', { class: 'note mine' }, h('span', { class: 'muted small' }, 'Session note'), h('div', {}, s.sessionNote)));
+  s.warmups.forEach(w => wrap.append(pastCheck('Warm up', w)));
+  s.items.forEach((it, i) => wrap.append(pastExerciseCard(it, i)));
+  s.finishers.forEach(f => wrap.append(pastCheck('Finisher', f)));
+  wrap.append(h('details', { class: 'card' }, h('summary', {}, 'See the text for Claude'), h('pre', { class: 'log' }, buildLog(s, false))));
   wrap.append(h('button', { class: 'btn block', onclick: () => {
     templates.push({ id: 't' + Date.now(), plan: sessionToPlan(s) }); saveTemplates(); toast('Saved to My workouts');
   } }, 'Save as one of My workouts'));
-  wrap.append(h('pre', { class: 'log' }, buildLog(s, false)));
   wrap.append(h('button', { class: 'btn danger block', onclick: () => {
-    if (!confirm('Delete this workout from hist?')) return;
+    if (!confirm('Delete this workout from your history?')) return;
     hist = hist.filter(x => x.id !== id); saveHistory(); go('home');
   } }, 'Delete'));
   return wrap;
